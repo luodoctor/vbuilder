@@ -24,6 +24,8 @@ Print the vbuilder-pipe specification. Topics: `core` (default, bare `vbuilder s
 `materials`, `scene`, `cli`, `all`. Always headless, fast, exit 0, never opens a window. Bare
 `vbuilder spec` is the BlackEngine smoke test.
 
+The topic may also be passed as `--topic T` or `--topic=T`.
+
 `--json` emits schema `vbuilder.spec/1` with `language: "vbuilder-pipe"`,
 `language_version: "0.1"`, `extension: ".vbuilder"`, `version: "0.1.0"`.
 
@@ -40,11 +42,13 @@ must not contain blank lines — prefer a file or `--script` for multi-line scri
 
 | Flag | Type / default | Meaning |
 |---|---|---|
+| `--script TEXT` | string | Inline script source (alternative to the file positional). |
 | `--scene` | bool | Select all `part` parts. |
 | `--strict` / `--no-strict` | default strict | Strict gate fails with `E_WATERTIGHT` exit 1 BEFORE writing any output files if any selected part has open/non-manifold edges. |
 | `--out PATH`, `-o PATH` | repeatable | Mesh output: `.glb`, `.obj`, `.stl`, `.ply`. `.png` via `--out` is rejected with a hint to use `--render`. |
 | `--render PATH.png` | path | Render a PNG preview. |
 | `--size WxH` | `1200x900` | Preview resolution. |
+| `--width N`, `--height N` | int | Preview resolution; used alongside or instead of `--size WxH`. |
 | `--view` | `iso` | One of `iso`, `front`, `back`, `left`, `right`, `top`, `bottom`, `quad`. Invalid value exits 2; never silently falls back. |
 | `--preview` | bool | Sets size `400x300`; requires `--render PATH.png` else exit 2. |
 | `--ascii` | bool | ASCII output for STL/PLY. |
@@ -81,22 +85,33 @@ Stage element fields:
 
 | Flag | Meaning |
 |---|---|
+| `--script TEXT` | Inline script source (alternative to the file positional). |
 | `--json` | Emit `vbuilder.report/1` JSON with `stages`. |
-| `--until-stage N`, `--stage N` | Run only through stage N. |
-| `--dump-dir DIR` | Write per-stage mesh `.obj` files and a final quad preview PNG into DIR; listed in `written`. |
 | `--scene` | Select all `part` parts. |
 | `--strict` / `--no-strict` | **`trace` defaults to non-strict (`strict=false`) unless `--strict` is passed**, so broken intermediate pipelines can be traced and bisected. |
+| `--until-stage N`, `--stage N` | Run only through stage N. |
+| `--dump-dir DIR` | Write per-stage mesh `.obj` files and a final quad preview PNG into DIR; listed in `written`. |
 | `--out PATH` | Repeatable mesh export. |
 | `--set k=v` | Repeatable binding override (same semantics as `eval`). |
+| `--size WxH`, `--width N`, `--height N` | Preview resolution for the dumped quad PNG. |
+| `--view` | One of `iso`, `front`, `back`, `left`, `right`, `top`, `bottom`, `quad`. |
+
+`trace` rejects `--render`, `--preview`, `--full`, `--quiet`/`-q`, `--ascii`, `--format`,
+`--export-scale`, `--trace` with exit 2 (unknown/unsupported flag); do not pass them to
+`trace`.
 
 **Bisection workflow:** run `trace` → find the first stage where `boundary_edges` jumps > 0,
 `watertight` turns false, or volume/bbox jumps unexpectedly → re-run `trace --until-stage k-1`
 or export that stage with `-o` / `--dump-dir` and render the quad PNG.
 
-## 4. `vbuilder verify <file.vbuilder>|- [--json] [--scene] [--strict|--no-strict] [--set k=v]`
+## 4. `vbuilder verify [--script TEXT] <file.vbuilder>|- [--json] [--scene] [--strict|--no-strict] [--set k=v]`
 
 Run the script AND built-in geometry validation AND every script `check` assertion. Exits `0`
 only if ALL pass; exits `1` on any failure with per-failure details and hints.
+
+`verify` accepts only `--json`, `--scene`, `--strict` / `--no-strict`, `--set`, and
+`--script TEXT`; it rejects `--out`, `--render`, `--dump-dir` and other export/render flags
+with exit 2.
 
 Built-in checks per selected part: finite coordinates (`finite`), zero degenerate triangles
 (`degenerate == 0`), watertight closed manifold (`watertight` true / boundary edges 0 and
@@ -139,6 +154,8 @@ from external sources may be triangle soup / non-indexed; `diagnose` welds verti
 
 Input is a `.vbuilder` script OR `.glb`/`.obj`/`.stl`/`.ply` model. Repeatable `-o`/`--out`
 outputs `.glb`, `.obj`, `.stl`, `.ply`, or `.png` (`.png` renders a preview instead of a mesh).
+`convert` does NOT accept `--script`; script input is passed as the input file path. At least
+one `-o` is required (exit 2 otherwise).
 
 | Flag | Meaning |
 |---|---|
@@ -154,9 +171,14 @@ outputs `.glb`, `.obj`, `.stl`, `.ply`, or `.png` (`.png` renders a preview inst
 
 Exits 2 if no `-o` given.
 
-## 7. `vbuilder gui [file.vbuilder] [--gui-exe PATH] [--capture OUT.bmp] [--json]`
+## 7. `vbuilder gui [file.vbuilder] [--gui-exe PATH]`
 
-Launch the separate native GUI binary; never called implicitly by headless commands.
+The CLI `gui` subcommand launches the separate native GUI binary; it is never called implicitly
+by headless commands.
+
+**Accepted by the `vbuilder gui` subcommand only:** an optional positional script/model path and
+`--gui-exe PATH`. It does NOT accept or forward `--capture`, `--json`, `--preset`, `--scene`,
+or `--capture-delay`; those belong to the standalone GUI binary below.
 
 Binary lookup order: `--gui-exe PATH` → `build/bin/vbuilder-gui[.exe]` →
 `build/gui/vbuilder[.exe]` (relative to cwd; run from repo root or pass `--gui-exe` with an
@@ -166,8 +188,11 @@ Build GUI: `pwsh -NoProfile -File ./scripts/build.ps1 -WithGui` (places
 `build/bin/vbuilder-gui` and builds `build/gui/vbuilder`). Also
 `pwsh -NoProfile -File ./scripts/run-gui.ps1 -Script <path> -Capture <path>`.
 
-GUI standalone accepts: `[file.vbuilder] [--capture out.bmp] [--preset bracket|flange|parts]
-[--scene] [--json]`.
+### Standalone GUI binary
+
+The GUI binary (`build/bin/vbuilder-gui` or `build/gui/vbuilder`, entry `src/gui.wang`) accepts:
+`[file.vbuilder] [--capture out.bmp] [--preset bracket|flange|parts] [--scene] [--json]
+[--capture-delay N]`.
 
 ### GUI controls
 
@@ -191,10 +216,10 @@ re-evaluates automatically when the file changes on disk. Loaded model files do 
 
 ### Capture
 
-`--capture <file.bmp>` saves the OpenGL backbuffer as a BMP after several frames and exits 0;
-the parent directory is created automatically. Convert to PNG for viewing with
-`sips -s format png` (or ImageMagick `magick`). BMP capture is a smoke verification aid, not a
-GPU or real-device validation.
+`--capture <file.bmp>` (standalone binary only) saves the OpenGL backbuffer as a BMP after
+several frames (see `--capture-delay N`) and exits 0; the parent directory is created
+automatically. Convert to PNG for viewing with `sips -s format png` (or ImageMagick `magick`).
+BMP capture is a smoke verification aid, not a GPU or real-device validation.
 
 ## 8. `vbuilder mcp`
 
@@ -254,6 +279,8 @@ See [docs/mcp.md](mcp.md) for the protocol, tool tables, result shapes and clien
 
 - Success: human text goes to stdout; `--json` report goes to stdout.
 - Failure: text error goes to stderr; `--json` error object goes to stdout.
-- `eval`/`verify`/`trace` do not write files unless `-o`/`--render`/`--dump-dir` are given.
+- `eval`/`convert` write files only when `-o`/`--render` are given; `trace` writes only when
+  `-o`/`--dump-dir` is given; `verify` writes no files. Each command rejects flags that do not
+  belong to it (exit 2).
 - Unknown flags and unsupported formats fail explicitly with exit 2; they are not silently
   ignored.
